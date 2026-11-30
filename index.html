@@ -427,8 +427,8 @@ body.vclass .legend,body.vclass .modetip{color:#334155}
 .tkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:8px}
 .tks{border:2px solid #e7e1d4;background:#fff;border-radius:12px;padding:6px;display:flex;flex-direction:column;align-items:center;font-size:15px;font-weight:700}
 .tks b{font-size:20px}.tks i{font-style:normal;font-size:12px;min-height:15px}
-.tks.miss{background:#fee2e2;border-color:#f87171;color:#9f1239}.tks.done{background:#dcfce7;border-color:#4ade80;color:#166534}
-.tkc{border-radius:999px;padding:3px 10px;font-weight:800;margin-right:6px;font-size:14px}.tkc.r{background:#fee2e2;color:#9f1239}.tkc.g{background:#dcfce7;color:#166534}
+.tks.miss{background:#fee2e2;border-color:#f87171;color:#9f1239}.tks.ok{background:#dbeafe;border-color:#60a5fa;color:#1e40af}.tks.done{background:#dcfce7;border-color:#4ade80;color:#166534}
+.tkc{border-radius:999px;padding:3px 10px;font-weight:800;margin-right:6px;font-size:14px}.tkc.r{background:#fee2e2;color:#9f1239}.tkc.o{background:#dbeafe;color:#1e40af}.tkc.g{background:#dcfce7;color:#166534}
 .avl{margin:10px 0}.avr{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px;border-bottom:1px solid #eee}
 
 .swl{display:flex;flex-wrap:wrap;gap:5px}.swl span{border:1px solid #fecaca;background:#fff1f2;color:#9f1239;border-radius:999px;padding:2px 9px;font-size:13px;font-weight:700}.swl b{color:#be123c}
@@ -1611,20 +1611,21 @@ function openTaskList(c){return (c.tasks||[]).map(t=>({t:t,nos:Object.keys(t.mis
 let tkSel=null;
 function renderTasks(){
   const c=cur(),el=$('#view-tasks');if(!c){el.innerHTML='';return;}c.tasks=c.tasks||[];
-  let h='<div class="panel"><h2>📋 作業未完成・考試未通過登記</h2><div class="row"><select class="inp" id="tkType"><option value="hw">📒 作業</option><option value="exam">📝 考試</option></select><input type="text" id="tkName" placeholder="名稱，例如：直笛第 3 課、學習單 2" style="width:260px"><input type="date" id="tkDay" value="'+isoDay()+'"><button class="btn pri" data-tk="new">＋ 新增</button></div><div class="small">新增後，點學生名字標示「未完成／未通過」，補交或補考通過後再點一次標示「已完成」。</div></div>';
+  let h='<div class="panel"><h2>📋 作業未完成・考試未通過登記</h2><div class="row"><select class="inp" id="tkType"><option value="hw">📒 作業</option><option value="exam">📝 考試</option></select><input type="text" id="tkName" placeholder="名稱，例如：直笛第 3 課、學習單 2" style="width:260px"><input type="date" id="tkDay" value="'+isoDay()+'"><button class="btn pri" data-tk="new">＋ 新增</button></div><div class="small">新增後，可按「✅ 其餘全部已完成」一次標好，再點學生名字依序切換：已完成 → 未完成／未通過 → 已補（補交或補考通過）→ 清除。</div></div>';
   if(!c.tasks.length)h+='<div class="panel small">還沒有登記任何作業或考試。</div>';
-  c.tasks.slice().reverse().forEach(t=>{const miss=Object.keys(t.miss).filter(no=>!t.miss[no]).length,done=Object.keys(t.miss).filter(no=>t.miss[no]).length;
+  c.tasks.slice().reverse().forEach(t=>{const tv=Object.keys(t.miss).map(k=>t.miss[k]),miss=tv.filter(v=>v===0).length,done=tv.filter(v=>v>0).length,okc=tv.filter(v=>v===-1).length;
     h+='<div class="panel tkp"><div class="row" style="justify-content:space-between;margin-top:0"><h2 style="margin:0">'+(t.type==='exam'?'📝':'📒')+' '+esc(t.name)+' <span class="small">'+t.day+'</span></h2><span>'+
-      '<span class="tkc r">'+(t.type==='exam'?'未通過':'未完成')+' '+miss+'</span><span class="tkc g">已補 '+done+'</span>'+
+      '<span class="tkc o">已完成 '+okc+'</span><span class="tkc r">'+(t.type==='exam'?'未通過':'未完成')+' '+miss+'</span><span class="tkc g">已補 '+done+'</span>'+
       (t.type==='exam'&&!miss&&!done&&!t.bonus?'<button class="btn sm pri" data-tk="bonus" data-id="'+t.id+'">🎉 無人補考 全班 +'+S.settings.examBonus+'</button>':'')+(t.bonus?'<span class="tkc g">✔ 已加全班 +'+S.settings.examBonus+'</span>':'')+
-      ' <button class="btn sm danger" data-tk="del" data-id="'+t.id+'">刪除</button></span></div>'+
-      '<div class="tkg">'+c.students.map(s=>{const v=t.miss[s.no];return '<button class="tks'+(v===0?' miss':v?' done':'')+'" data-tk="tog" data-id="'+t.id+'" data-no="'+s.no+'"><b>'+s.no+'</b>'+esc(s.name)+'<i>'+(v===0?(t.type==='exam'?'未通過':'未完成'):v?'已補':'')+'</i></button>';}).join('')+'</div></div>';});
+      ' <button class="btn sm" data-tk="allok" data-id="'+t.id+'">✅ 其餘全部已完成</button> <button class="btn sm danger" data-tk="del" data-id="'+t.id+'">刪除</button></span></div>'+
+      '<div class="tkg">'+c.students.map(s=>{const v=t.miss[s.no];return '<button class="tks'+(v===0?' miss':v===-1?' ok':v?' done':'')+'" data-tk="tog" data-id="'+t.id+'" data-no="'+s.no+'"><b>'+s.no+'</b>'+esc(s.name)+'<i>'+(v===0?(t.type==='exam'?'未通過':'未完成'):v===-1?'已完成':v?'已補':'')+'</i></button>';}).join('')+'</div></div>';});
   el.innerHTML=h;
 }
 $('#view-tasks').addEventListener('click',e=>{const b=e.target.closest('[data-tk]');if(!b)return;const c=cur(),a=b.dataset.tk;c.tasks=c.tasks||[];
   if(a==='new'){const n=$('#tkName').value.trim();if(!n){toast('請輸入名稱');return;}c.tasks.push({id:uid(),type:$('#tkType').value,name:n.slice(0,30),day:$('#tkDay').value||isoDay(),miss:{}});}
   else{const t=c.tasks.find(x=>x.id===b.dataset.id);if(!t)return;
-    if(a==='tog'){const no=b.dataset.no,v=t.miss[no];if(v===undefined)t.miss[no]=0;else if(v===0)t.miss[no]=Date.now();else delete t.miss[no];}
+    if(a==='tog'){const no=b.dataset.no,v=t.miss[no];if(v===undefined)t.miss[no]=-1;else if(v===-1)t.miss[no]=0;else if(v===0)t.miss[no]=Date.now();else delete t.miss[no];}
+    else if(a==='allok'){c.students.forEach(s=>{if(t.miss[s.no]===undefined)t.miss[s.no]=-1;});}
     else if(a==='del'){confirmBox('刪除「'+t.name+'」？','這份名單會一起刪除。','刪除',()=>{c.tasks=c.tasks.filter(x=>x!==t);save();renderTasks();},true);return;}
     else if(a==='bonus'){classBonus(c,+S.settings.examBonus,'考試無人補考');t.bonus=true;}}
   save();renderTasks();});
