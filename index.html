@@ -424,6 +424,15 @@ body.vclass .legend,body.vclass .modetip{color:#334155}
 
 .tkl{padding:5px 0;border-bottom:1px dashed #e7e1d4}.tkl b{font-size:14px}
 .tkn{border:1px solid #fecaca;background:#fff1f2;color:#9f1239;border-radius:999px;padding:2px 9px;margin:3px 3px 0 0;font-size:13px;font-weight:700}
+.grwrap{overflow:auto;max-height:72vh;border:1px solid #e7e1d4;border-radius:10px}
+.grt{border-collapse:separate;border-spacing:0;font-size:14px;width:max-content;min-width:100%}
+.grt th,.grt td{border-bottom:1px solid #eee;border-right:1px solid #f3efe4;padding:4px 6px;text-align:center;white-space:nowrap;background:#fff}
+.grt th{position:sticky;top:0;background:#fff3cf;z-index:2;font-size:13px}.grt thead tr:nth-child(2) th{top:30px}
+.grt .c1{position:sticky;left:0;z-index:1;min-width:46px}.grt .c2{position:sticky;left:46px;z-index:1;min-width:70px;text-align:left}
+.grt th.c1,.grt th.c2{z-index:3}
+.grt select{font-size:15px;padding:3px 2px;border-radius:6px;border:1px solid #d6cfbd;min-width:46px;background:#fff}
+.grt .grtot{font-weight:800;font-size:16px;color:#9a3412;background:#fff7ed}
+.grlock .row{margin-top:10px}
 .tkg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:8px}
 .tks{border:2px solid #e7e1d4;background:#fff;border-radius:12px;padding:6px;display:flex;flex-direction:column;align-items:center;font-size:15px;font-weight:700}
 .tks b{font-size:20px}.tks i{font-style:normal;font-size:12px;min-height:15px}
@@ -445,11 +454,11 @@ body.vclass .legend,body.vclass .modetip{color:#334155}
   <span id="syncDot" style="font-size:20px"></span>
   <span id="timer"></span>
   <nav>
-    <button data-view="class">上課</button><button data-view="town">魔法小鎮</button><button data-view="lotto">樂透</button><button data-view="tasks">作業考試</button><button data-view="records">紀錄</button><button data-view="setup">班級與名單</button><button data-view="settings">設定</button>
+    <button data-view="class">上課</button><button data-view="town">魔法小鎮</button><button data-view="lotto">樂透</button><button data-view="tasks">作業・實作評量</button><button data-view="gmgr">🔒 成績管理</button><button data-view="records">加分紀錄</button><button data-view="setup">班級與名單</button><button data-view="settings">設定</button>
   </nav>
 </div>
 <main>
-  <div id="view-class"></div><div id="view-town" class="hidden"></div><div id="view-records" class="hidden"></div><div id="view-setup" class="hidden"></div><div id="view-lotto" class="hidden"></div><div id="view-tasks" class="hidden"></div><div id="view-settings" class="hidden"></div>
+  <div id="view-class"></div><div id="view-town" class="hidden"></div><div id="view-records" class="hidden"></div><div id="view-setup" class="hidden"></div><div id="view-lotto" class="hidden"></div><div id="view-tasks" class="hidden"></div><div id="view-gmgr" class="hidden"></div><div id="view-settings" class="hidden"></div>
 </main>
 <div id="clean"></div>
 <div id="overlay"></div>
@@ -792,7 +801,7 @@ S.classes.forEach(fixClass);
 fixState();
 if(!S.classes.find(c=>c.id===S.cur))S.cur=S.classes.length?S.classes[0].id:null;
 const cur=()=>S.classes.find(c=>c.id===S.cur)||null;
-let view='class',mode='warn',selSeat=null,upG=0;
+let view='class',mode='warn',selSeat=null,upG=0,grOK=false,grSub='hw';
 
 /* ---------- 小工具 ---------- */
 let toastT;function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600);}
@@ -827,9 +836,10 @@ const MODES=[['warn','🤝 包容','點座位記一次包容'],['good','👍 加
 function renderAll(){renderTop();renderView();}
 function renderView(){
   document.body.classList.toggle('vclass',view==='class');document.body.classList.toggle('vlotto',view==='lotto');
-  ['class','town','lotto','tasks','records','setup','settings'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==view));
+  if(view!=='tasks'&&view!=='gmgr'){grOK=false;$('#view-tasks').innerHTML='';$('#view-gmgr').innerHTML='';}
+  ['class','town','lotto','tasks','gmgr','records','setup','settings'].forEach(v=>$('#view-'+v).classList.toggle('hidden',v!==view));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.view===view));
-  ({class:renderClass,town:renderTown,lotto:renderLotto,tasks:renderTasks,records:renderRecords,setup:renderSetup,settings:renderSettings})[view]();
+  ({class:renderClass,town:renderTown,lotto:renderLotto,tasks:renderTasks,gmgr:renderGmgr,records:renderRecords,setup:renderSetup,settings:renderSettings})[view]();
 }
 function renderTop(){
   $('#classSel').innerHTML=S.classes.map(c=>'<option value="'+c.id+'"'+(c.id===S.cur?' selected':'')+'>'+esc(c.name)+(c.session?' ●':'')+'</option>').join('');
@@ -1609,22 +1619,22 @@ function randomSeat(c){
 /* ---------- 作業／考試名單 ---------- */
 function openTaskList(c){return (c.tasks||[]).map(t=>({t:t,nos:Object.keys(t.miss).filter(no=>!t.miss[no]).map(Number).sort((a,b)=>a-b)})).filter(x=>x.nos.length);}
 let tkSel=null;
-function renderTasks(){
+function renderTasksOld(){
   const c=cur(),el=$('#view-tasks');if(!c){el.innerHTML='';return;}c.tasks=c.tasks||[];
   let h='<div class="panel"><h2>📋 作業未完成・考試未通過登記</h2><div class="row"><select class="inp" id="tkType"><option value="hw">📒 作業</option><option value="exam">📝 考試</option></select><input type="text" id="tkName" placeholder="名稱，例如：直笛第 3 課、學習單 2" style="width:260px"><input type="date" id="tkDay" value="'+isoDay()+'"><button class="btn pri" data-tk="new">＋ 新增</button></div><div class="small">新增後，可按「✅ 其餘全部已完成」一次標好，再點學生名字依序切換：已完成 → 未完成／未通過 → 已補（補交或補考通過）→ 清除。</div></div>';
   if(!c.tasks.length)h+='<div class="panel small">還沒有登記任何作業或考試。</div>';
   c.tasks.slice().reverse().forEach(t=>{const tv=Object.keys(t.miss).map(k=>t.miss[k]),miss=tv.filter(v=>v===0).length,done=tv.filter(v=>v>0).length,okc=tv.filter(v=>v===-1).length;
-    h+='<div class="panel tkp"><div class="row" style="justify-content:space-between;margin-top:0"><h2 style="margin:0">'+(t.type==='exam'?'📝':'📒')+' '+esc(t.name)+' <span class="small">'+t.day+'</span></h2><span>'+
-      '<span class="tkc o">已完成 '+okc+'</span><span class="tkc r">'+(t.type==='exam'?'未通過':'未完成')+' '+miss+'</span><span class="tkc g">已補 '+done+'</span>'+
-      (t.type==='exam'&&!miss&&!done&&!t.bonus?'<button class="btn sm pri" data-tk="bonus" data-id="'+t.id+'">🎉 無人補考 全班 +'+S.settings.examBonus+'</button>':'')+(t.bonus?'<span class="tkc g">✔ 已加全班 +'+S.settings.examBonus+'</span>':'')+
-      ' <button class="btn sm" data-tk="allok" data-id="'+t.id+'">✅ 其餘全部已完成</button> <button class="btn sm danger" data-tk="del" data-id="'+t.id+'">刪除</button></span></div>'+
-      '<div class="tkg">'+c.students.map(s=>{const v=t.miss[s.no];return '<button class="tks'+(v===0?' miss':v===-1?' ok':v?' done':'')+'" data-tk="tog" data-id="'+t.id+'" data-no="'+s.no+'"><b>'+s.no+'</b>'+esc(s.name)+'<i>'+(v===0?(t.type==='exam'?'未通過':'未完成'):v===-1?'已完成':v?'已補':'')+'</i></button>';}).join('')+'</div></div>';});
+    h+='<div class="panel tkp"><div class="row" style="justify-content:space-between;margin-top:0"><h2 style="margin:0">'+(t.type==='exam'?'📝':'📒')+' '+esc(t.name)+' <span class="small">'+t.day+(t.gid?'・來自實作評量':'')+'</span></h2><span>'+
+      '<span class="tkc o">'+(t.gid?'通過 ':'已完成 ')+okc+'</span><span class="tkc r">'+(t.type==='exam'?'未通過':'未完成')+' '+miss+'</span><span class="tkc g">'+(t.gid?'已補考 ':'已補 ')+done+'</span>'+
+      (t.type==='exam'&&!miss&&!done&&!t.bonus&&(!t.gid||okc>0)?'<button class="btn sm pri" data-tk="bonus" data-id="'+t.id+'">🎉 無人補考 全班 +'+S.settings.examBonus+'</button>':'')+(t.bonus?'<span class="tkc g">✔ 已加全班 +'+S.settings.examBonus+'</span>':'')+
+      (t.gid?'':' <button class="btn sm" data-tk="allok" data-id="'+t.id+'">✅ 其餘全部已完成</button> <button class="btn sm danger" data-tk="del" data-id="'+t.id+'">刪除</button>')+'</span></div>'+
+      '<div class="tkg">'+c.students.map(s=>{const v=t.miss[s.no];return '<button class="tks'+(v===0?' miss':v===-1?' ok':v?' done':'')+'" data-tk="tog" data-id="'+t.id+'" data-no="'+s.no+'"><b>'+s.no+'</b>'+esc(s.name)+'<i>'+(t.gid?(v===0?'未通過':v===-1?'通過':v?'已補考':'未考試'):v===0?(t.type==='exam'?'未通過':'未完成'):v===-1?'已完成':v?'已補':'')+'</i></button>';}).join('')+'</div></div>';});
   el.innerHTML=h;
 }
 $('#view-tasks').addEventListener('click',e=>{const b=e.target.closest('[data-tk]');if(!b)return;const c=cur(),a=b.dataset.tk;c.tasks=c.tasks||[];
   if(a==='new'){const n=$('#tkName').value.trim();if(!n){toast('請輸入名稱');return;}c.tasks.push({id:uid(),type:$('#tkType').value,name:n.slice(0,30),day:$('#tkDay').value||isoDay(),miss:{}});}
   else{const t=c.tasks.find(x=>x.id===b.dataset.id);if(!t)return;
-    if(a==='tog'){const no=b.dataset.no,v=t.miss[no];if(v===undefined)t.miss[no]=-1;else if(v===-1)t.miss[no]=0;else if(v===0)t.miss[no]=Date.now();else delete t.miss[no];}
+    if(a==='tog'){const no=b.dataset.no,v=t.miss[no];if(t.gid){if(v===0)t.miss[no]=Date.now();else if(v>0)t.miss[no]=0;else{toast(v===-1?'實作分已通過，不用補考':'這位同學還沒有實作成績');return;}}else if(v===undefined)t.miss[no]=-1;else if(v===-1)t.miss[no]=0;else if(v===0)t.miss[no]=Date.now();else delete t.miss[no];}
     else if(a==='allok'){c.students.forEach(s=>{if(t.miss[s.no]===undefined)t.miss[s.no]=-1;});}
     else if(a==='del'){confirmBox('刪除「'+t.name+'」？','這份名單會一起刪除。','刪除',()=>{c.tasks=c.tasks.filter(x=>x!==t);save();renderTasks();},true);return;}
     else if(a==='bonus'){classBonus(c,+S.settings.examBonus,'考試無人補考');t.bonus=true;}}
@@ -1709,7 +1719,7 @@ function renderSettings(){
     '<div class="panel"><h2>🎒 學用品項目</h2><div class="chips">'+S.supplies.map((it,i)=>'<span class="chip">'+esc(it)+' <button class="btn sm danger" data-b="supdel" data-i="'+i+'">×</button></span>').join('')+'</div><div class="row"><input type="text" id="supNew" placeholder="新增項目，例如：直笛" style="width:200px"><button class="btn" data-b="supadd">＋ 新增</button></div></div>'+
     '<div class="panel"><h2>🧹 下課檢查與其他</h2><div class="row">'+chk('cleanOn','下課時進行「小組長檢查」')+'　最後確認的幹部名稱 <input type="text" data-set="finalRole" value="'+esc(s.finalRole)+'" style="width:110px"></div><div class="small">檢查項目可以在檢查畫面按「✏️ 編輯檢查項目」修改。</div>'+
     '<div class="row">'+chk('sound','音效')+'</div></div>'+
-    auPanelHTML()+syncPanelHTML()+'<div class="panel"><h2>💾 備份</h2><div class="small">資料存在這台裝置的這個瀏覽器裡。換裝置或清除瀏覽資料前，請先下載備份檔（含照片）。</div><div class="row"><button class="btn pri" data-b="export">⬇️ 下載備份檔</button><label class="file btn">⬆️ 從備份檔還原<input type="file" accept=".json,application/json" id="importFile"></label></div></div>';
+    syncPanelHTML()+'<div class="panel"><h2>💾 備份</h2><div class="small">資料存在這台裝置的這個瀏覽器裡。換裝置或清除瀏覽資料前，請先下載備份檔（含照片）。</div><div class="row"><button class="btn pri" data-b="export">⬇️ 下載備份檔</button><label class="file btn">⬆️ 從備份檔還原<input type="file" accept=".json,application/json" id="importFile"></label></div></div>';
 }
 $('#view-settings').addEventListener('change',e=>{
   const t=e.target,k=t.dataset.set;
@@ -1737,9 +1747,6 @@ $('#view-settings').addEventListener('click',e=>{
   if(a==='gmadd'){S.games.push({icon:'🎮',name:'新遊戲',url:''});save();renderSettings();return;}
   if(a==='gmdel'){S.games.splice(+b.dataset.i,1);save();renderSettings();return;}
   if(a==='gmreset'){S.games=DEF_GAMES.map(x=>Object.assign({},x));save();renderSettings();return;}
-  if(a==='auin'){auLoginModal();return;}
-  if(a==='auout'){confirmBox('登出老師帳號？','這台裝置會停止同步，直到再次登入。資料不會被刪除。','登出',()=>{auSet({});AUTH_T='';if(SY&&SY.es)try{SY.es.close();}catch(e){}renderSettings();});return;}
-  if(a==='auuid'){const u=auGet().uid||'';(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast('已複製 UID'),()=>modal('<h2>老師 UID</h2><textarea style="width:100%;height:60px">'+esc(u)+'</textarea><div class="acts"><button class="btn pri" data-act="x">好</button></div>'));return;}
   if(a==='syon'){syConnect($('#syU').value,$('#syR').value,false);return;}
   if(a==='syoff'){confirmBox('中斷同步？','這台裝置之後只會存在自己的瀏覽器，資料不會被刪除。','中斷',()=>{const c=syGet();c.on=false;sySet(c);syStart();renderSettings();});return;}
   if(a==='synow'){if(SY)SY.last=0;toast('同步中…');return;}
@@ -1776,58 +1783,7 @@ function m3(b,l,r){ // 三方合併：base、這台、雲端
     return ord.map(k=>m3(bm[k],lm[k],rm[k])).filter(x=>x!==undefined);}
   return l===undefined&&b!==undefined?undefined:l;
 }
-let AUTH_T='';
-const syURL=(cfg,p)=>String(cfg.u).replace(/\/+$/,'')+'/classtown/'+encodeURIComponent(cfg.r)+p+'.json'+(AUTH_T?'?auth='+encodeURIComponent(AUTH_T):'');
-/* ---------- 老師登入（Firebase Authentication，Email＋密碼） ---------- */
-const AUK='classtown_auth';
-function auGet(){try{return JSON.parse(localStorage.getItem(AUK))||{};}catch(e){return {};}}
-function auSet(o){try{localStorage.setItem(AUK,JSON.stringify(o));}catch(e){}}
-async function auPost(url,opt){const r=await fetch(url,opt);let j={};try{j=await r.json();}catch(e){}
-  if(!r.ok){const er=new Error((j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status));er.status=r.status;throw er;}return j;}
-async function auLogin(key,email,pw){
-  const j=await auPost('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw,returnSecureToken:true})});
-  auSet({k:key,e:j.email||email,uid:j.localId,rt:j.refreshToken,it:j.idToken,exp:Date.now()+(+j.expiresIn||3600)*1000});
-  AUTH_T=j.idToken;return j;
-}
-async function auRefresh(force){
-  const a=auGet();if(!a.rt||!a.k){AUTH_T='';return false;}
-  if(!force&&a.it&&a.exp-Date.now()>300000){AUTH_T=a.it;return true;}
-  try{
-    const j=await auPost('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(a.k),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(a.rt)});
-    a.it=j.id_token;a.rt=j.refresh_token||a.rt;a.exp=Date.now()+(+j.expires_in||3600)*1000;auSet(a);AUTH_T=a.it;return true;
-  }catch(e){
-    if(e&&(e.status===400||e.status===401)){auSet({});AUTH_T='';return false;} // 帳號停用、密碼已改：要求重新登入
-    if(a.it&&a.exp>Date.now()){AUTH_T=a.it;return true;}return false;               // 只是網路不穩：先用還沒過期的
-  }
-}
-async function auTick(){
-  const before=AUTH_T;const ok=await auRefresh(false);
-  if(AUTH_T!==before&&SY&&SY.es){try{SY.es.close();}catch(e){}try{const es=new EventSource(syURL(syGet(),'/doc'));es.addEventListener('put',()=>{if(SY)SY.last=0;});SY.es=es;}catch(e){}}
-  return ok;
-}
-setInterval(auTick,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auTick();});
-const AU_ERR={EMAIL_NOT_FOUND:'找不到這個帳號。請到 Firebase → Authentication → Users 確認有新增這個 Email。',INVALID_PASSWORD:'密碼不對。',INVALID_LOGIN_CREDENTIALS:'Email 或密碼不對。',USER_DISABLED:'這個帳號被停用了。',TOO_MANY_ATTEMPTS_TRY_LATER:'嘗試次數太多，請稍後再試。',API_KEY_INVALID:'API 金鑰不對，請重新複製。',OPERATION_NOT_ALLOWED:'Firebase 還沒開啟「電子郵件／密碼」登入方式（Authentication → 登入方式）。'};
-function auMsg(e){const m=String(e&&e.message||'');const k=Object.keys(AU_ERR).find(x=>m.indexOf(x)===0||m.indexOf(x)>=0);return k?AU_ERR[k]:(e&&e.status?'登入失敗（'+m+'）':'連不上網路，登入失敗。');}
-function auLoginModal(after,note){
-  const a=auGet();
-  modal('<h2>🔐 老師登入</h2><div style="text-align:left;line-height:1.7">'+(note?'<div class="small" style="margin-bottom:6px">'+note+'</div>':'')+
-    '<div class="row">Email <input type="text" id="auE" value="'+esc(a.e||'')+'" autocomplete="username" style="width:min(300px,100%)"></div>'+
-    '<div class="row">密碼 <input type="password" id="auP" autocomplete="current-password" style="width:min(300px,100%);border:1px solid #d6cfbf;border-radius:8px;padding:6px 9px"></div>'+
-    '<div class="row">API 金鑰 <input type="text" id="auK" value="'+esc(a.k||'')+'" placeholder="AIza 開頭" style="width:min(300px,100%)"></div>'+
-    '<div class="small">API 金鑰在 Firebase 專案設定 → 一般 → 「網路 API 金鑰」。這台裝置只會記住登入憑證，不會存密碼。</div><div id="auErr" class="small" style="color:#c0392b;min-height:20px"></div></div>'+
-    '<div class="acts"><button class="btn" data-act="x">取消</button><button class="btn pri" data-keep="login">登入</button></div>','',{
-    login:async()=>{const em=$('#auE').value.trim(),pw=$('#auP').value,key=$('#auK').value.trim(),er=$('#auErr');
-      if(!em||!pw||!key){er.textContent='三個欄位都要填。';return;}
-      er.style.color='#555';er.textContent='登入中…';
-      try{await auLogin(key,em,pw);closeModal();toast('✅ 已登入老師帳號');if(SY)SY.last=0;if(after)after();else{try{renderSettings();}catch(e){}}}
-      catch(e){er.style.color='#c0392b';er.textContent=auMsg(e);}}});
-}
-function auPanelHTML(){
-  const a=auGet();
-  return '<div class="panel"><h2>🔐 老師登入</h2><div class="small">資料庫改成「只有老師登入後才能讀寫」，學生姓名、照片、警告紀錄才不會被別人看到。每台要同步的電腦／平板都要登入一次。</div>'+
-    (a.rt?'<div class="row">已登入：<b>'+esc(a.e||'')+'</b></div><div class="row">老師 UID：<code id="auUid">'+esc(a.uid||'')+'</code><button class="btn sm" data-b="auuid">📋 複製 UID</button></div><div class="small">UID 是寫進 Firebase 規則用的，只需要在第一次設定規則時複製。</div><div class="row"><button class="btn danger" data-b="auout">登出</button></div>'
-    :'<div class="row"><button class="btn pri" data-b="auin">🔐 登入老師帳號</button></div>')+'</div>';
-}
+const syURL=(cfg,p)=>String(cfg.u).replace(/\/+$/,'')+'/classtown/'+encodeURIComponent(cfg.r)+p+'.json';
 function syBusy(){const a=document.activeElement;return $('#overlay').classList.contains('show')||$('#clean').classList.contains('show')||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));}
 function syBase(){try{const t=localStorage.getItem(SYB);return t?JSON.parse(t):null;}catch(e){return null;}}
 function sySetBase(d){try{localStorage.setItem(SYB,JSON.stringify(d));}catch(e){}}
@@ -1841,7 +1797,7 @@ async function syFetchDoc(cfg){
 async function syPutDoc(cfg,d,etag){
   const body=JSON.stringify(JSON.stringify(d));let r;
   if(etag){try{r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body,headers:{'if-match':etag}});if(r.status===412)return false;if(r.ok)return true;}catch(e){}}
-  r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body});if(!r.ok){const er=new Error('HTTP '+r.status);er.status=r.status;throw er;}return true;
+  r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body});if(!r.ok)throw new Error('HTTP '+r.status);return true;
 }
 function applyDoc(M){
   const cu=S.cur;S=JSON.parse(JSON.stringify(M));S.cur=cu;fixState();
@@ -1860,9 +1816,7 @@ async function syncNow(){
       sySetBase(M);if(!sameJ(M,L))applyDoc(M);break;
     }
     syStatus('ok','已連線・資料會自動同步（房間：'+cfg.r+'）');
-  }catch(e){
-    if(e&&(e.status===401||e.status===403)){const ok=await auTick();syStatus('err',ok?'登入憑證更新中，稍後會自動重試。':'需要登入老師帳號：到「設定」→「🔐 老師登入」。資料先存在這台裝置。');}
-    else syStatus('err','暫時連不到雲端，資料先存在這台裝置，恢復連線後會自動補上。');}
+  }catch(e){syStatus('err','暫時連不到雲端，資料先存在這台裝置，恢復連線後會自動補上。');}
   SY.busy=false;
 }
 function syncSoon(){if(!SY)return;SY.dirty=true;}
@@ -1886,7 +1840,7 @@ async function syConnect(u,r,join){
   if(!/^[A-Za-z0-9_-]{4,40}$/.test(r)){toast('房間代碼請用 4～40 個英文、數字');return;}
   const cfg={u:u,r:r,on:true};let R=null;
   try{R=(await syFetchDoc(cfg)).doc;}catch(e){const st=e&&e.status;
-    if(st===401||st===403){if(!auGet().rt)auLoginModal(()=>syConnect(u,r,join),'這個資料庫需要先登入老師帳號才能同步。');else modal('<h2>☁️ 資料庫拒絕連線</h2><div style="text-align:left;line-height:1.8">已登入，但這個帳號沒有權限。請確認 Firebase 規則裡的老師 UID，和「設定 → 🔐 老師登入」顯示的 UID 一樣。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');}
+    if(st===401||st===403)modal('<h2>☁️ 資料庫拒絕連線</h2><div style="text-align:left;line-height:1.8">網址是對的，但 Firebase 的<b>讀寫權限被關掉了</b>（測試模式通常 30 天後會自動到期）。<br>請到 Firebase 控制台 → Realtime Database →「規則」，把規則改成：<pre style="background:#f1f5f9;border-radius:8px;padding:8px;text-align:left">{\n  "rules": {\n    ".read": true,\n    ".write": true\n  }\n}</pre>按「發布」後，再回來按「開始同步」。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
     else if(st===404)modal('<h2>☁️ 找不到這個資料庫</h2><div style="text-align:left;line-height:1.8">這個網址沒有對應的 Firebase 資料庫。請到 Firebase 控制台 → Realtime Database，複製最上方的網址（像 <code>https://xxxx-default-rtdb.firebaseio.com</code> 或 <code>…firebasedatabase.app</code>），整段貼上，前後不要有空格。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
     else modal('<h2>☁️ 連不到資料庫</h2><div style="text-align:left;line-height:1.8">'+(st?'資料庫回應錯誤（代碼 '+st+'）。':'這台裝置連不上網路，或網址打錯了。')+'<br>請確認：<br>1. 平板有連上網路<br>2. 網址從 Firebase 控制台整段複製，前後沒有空格<br>3. Firebase 專案沒有被刪除或停用</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
     return;}
@@ -1904,15 +1858,144 @@ function syncPanelHTML(){
   return '<div class="panel"><h2>☁️ 平板同步</h2><div class="small">讓老師電腦和平板使用同一份資料（名單、座位、點數、金幣、麥田、樂透、照片…），任何一台修改，其他台幾秒內就會更新。需要一個 Firebase 即時資料庫（可以和節奏小鎮用同一個）。</div>'+
     (c.on?'<div class="row"><b id="syncMsg">'+esc(SY&&SY.msg||'連線中…')+'</b></div><div class="row">資料庫：<code>'+esc(c.u)+'</code>　房間：<b>'+esc(c.r)+'</b></div>'+
       '<div class="row"><button class="btn pri" data-b="sylink">📋 複製平板連結</button><button class="btn" data-b="synow">🔄 立即同步</button><button class="btn danger" data-b="syoff">中斷同步</button></div>'+
-      '<div class="small">在平板上打開這個連結，就會自動連上同一個房間。平板打開連結後，還需要用老師帳號登入一次才能讀寫資料。連結本身不含密碼。</div>'
+      '<div class="small">在平板上打開這個連結，就會自動連上同一個房間。知道連結的人都能看到和修改資料（包含學生姓名與照片），請只分享給自己的裝置。</div>'
     :'<div class="row">Firebase 網址 <input type="text" id="syU" value="'+esc(c.u||ru)+'" placeholder="https://xxxx-default-rtdb.firebaseio.com" style="width:min(420px,100%)"></div><div class="row">房間代碼 <input type="text" id="syR" value="'+esc(room)+'" style="width:160px"><span class="small">每台裝置要用同一個代碼；建議用不好猜的代碼</span></div><div class="row"><button class="btn pri" data-b="syon">☁️ 開始同步</button></div>')+'</div>';
 }
 
 /* ---------- 啟動 ---------- */
+/* ---------- 成績（密碼鎖＋Excel 匯出） ---------- */
+const GR_T={
+ rec:{name:'🎵 直笛演奏',pn:'直笛',items:[['luck','運氣',30],['fing','運指',30],['tongue','運舌',30],['mus','音樂性',10]]},
+ sing:{name:'🎤 歌唱評量',pn:'歌唱',items:[['pitch','音準',30],['rhy','節奏',30],['tone','音色與音質',15],['emo','情感詮釋',10],['stage','台風與整體表現',15]]}};
+const grSet=()=>({base:S.settings.grBase!=null?+S.settings.grBase:50,pool:S.settings.grPool!=null?+S.settings.grPool:50,pass:S.settings.grPass!=null?+S.settings.grPass:60});
+const gr1=x=>(Math.round(x*10)/10).toFixed(1),grHint=t=>GR_T[t].items.map(i=>i[1]+' '+i[2]+'%').join('、');
+const grOpts=(sel)=>Object.keys(GR_T).map(k=>'<option value="'+k+'"'+(k===sel?' selected':'')+'>'+GR_T[k].name+'</option>').join('');
+const grScoreOpts=v=>'<option value="">–</option>'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<option'+(v===n?' selected':'')+'>'+n+'</option>').join('');
+function grFix(c){c.grades=c.grades||[];c.daily=c.daily||{};c.grades.forEach(g=>{if(!GR_T[g.type])g.type='rec';g.sc=g.sc||{};});}
+function grExam(g,no){const q=grSet(),sc=(g.sc||{})[no]||{},T=GR_T[g.type];let p=0,n=0;
+ T.items.forEach(it=>{const v=sc[g.type+'_'+it[0]];if(v){n++;p+=v/10*(it[2]/100)*q.pool;}});
+ return {bonus:p,tot:q.base+p,n:n,all:T.items.length};}
+const grAvg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+function grSum(c,no){const ex={rec:[],sing:[]};c.grades.forEach(g=>{const r=grExam(g,no);if(r.n)ex[g.type].push(r.tot);});
+ const ra=grAvg(ex.rec),sa=grAvg(ex.sing),perf=grAvg([ra,sa].filter(x=>x!=null)),d=c.daily[no]||{};
+ return {ra:ra,sa:sa,perf:perf,nt:d.note,dy:d.daily,tot:(perf||0)*0.6+(d.note||0)*2+(d.daily||0)*2,full:perf!=null&&!!d.note&&!!d.daily};}
+async function grHash(p){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mgr:'+p));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}catch(e){let h=5381;for(let i=0;i<p.length;i++)h=((h<<5)+h+p.charCodeAt(i))|0;return 'f'+h;}}
+function grSync(c){grFix(c);c.tasks=c.tasks||[];const q=grSet(),ids={};
+ c.grades.forEach(g=>{ids[g.id]=1;let t=c.tasks.find(x=>x.gid===g.id);
+  if(!t){t={id:uid(),type:'exam',name:g.name,day:g.day||isoDay(),miss:{},gid:g.id};c.tasks.push(t);}
+  t.name=g.name;if(g.day)t.day=g.day;
+  c.students.forEach(s=>{const r=grExam(g,s.no),o=t.miss[s.no];
+   if(!r.n)delete t.miss[s.no];else if(!(o>0))t.miss[s.no]=r.tot>=q.pass?-1:0;});});
+ c.tasks=c.tasks.filter(t=>!t.gid||ids[t.gid]);}
+function grBox(){return '<div class="panel grlock"><h2>👩‍🏫 老師專用</h2>'+(S.settings.grPw?'<div class="small">輸入密碼才能查看與輸入實作評量的詳細成績。</div><div class="row"><input type="password" class="inp" id="grP1" placeholder="輸入密碼" autocomplete="off"><button class="btn pri" data-gr="unlock">解鎖</button></div>':'<div class="small">請先設定老師密碼（至少 4 碼，忘記了無法找回）。</div><div class="row"><input type="password" class="inp" id="grP1" placeholder="輸入密碼" autocomplete="new-password"><input type="password" class="inp" id="grP2" placeholder="再輸入一次" autocomplete="new-password"><button class="btn pri" data-gr="setpw">設定密碼</button></div>')+'</div>';}
+function grLock(el){if(!S.settings.grPw||!grOK){el.innerHTML=grBox();return true;}return false;}
+function renderTasks(){
+ const c=cur(),el=$('#view-tasks');$('#view-gmgr').innerHTML='';if(!c){el.innerHTML='';return;}grFix(c);c.tasks=c.tasks||[];grSync(c);
+ const bar='<div class="panel"><div class="row" style="margin-top:0"><button class="btn'+(grSub==='hw'?' pri':'')+'" data-gr="sub:hw">📒 作業・考試登記</button><button class="btn'+(grSub==='perf'?' pri':'')+'" data-gr="sub:perf">🔒 實作評量成績</button>'+(grOK?'<button class="btn" data-gr="lock">🔒 鎖定</button><button class="btn sm" data-gr="chpw">🔑 改密碼</button>':'')+'</div></div>';
+ if(grSub==='perf'){el.innerHTML=bar+(grOK?grExamHTML(c):grBox());return;}
+ renderTasksOld();el.innerHTML=bar+el.innerHTML;}
+function grExamHTML(c){grFix(c);
+ const q=grSet();let gb=c.grades.find(x=>x.id===c.grSel)||c.grades[0];if(gb)c.grSel=gb.id;
+ let h='<div class="panel"><h2>🎵 實作評量成績</h2><div class="row"><b>新增考試</b><input type="text" class="inp" id="grName" placeholder="考試名稱，例如：直笛期中考" style="width:230px"><select class="inp" id="grNewType">'+grOpts('rec')+'</select><button class="btn pri" data-gr="new">＋ 新增考試</button></div><div class="small" id="grNewHint">配分：'+grHint('rec')+'</div><div class="small">新增的考試會自動出現在「作業・考試登記」：實作分低於及格分顯示「未通過」，還沒評分顯示「未考試」，老師可在那裡點「未通過」改成「已補考」。</div>'+
+ '<div class="row"><b>選擇考試</b><select class="inp" id="grSel">'+c.grades.map(x=>'<option value="'+x.id+'"'+(gb&&x.id===gb.id?' selected':'')+'>'+esc(x.name)+'（'+GR_T[x.type].pn+'）</option>').join('')+'</select>'+(gb?'<select class="inp" id="grCurType" title="考試類型">'+grOpts(gb.type)+'</select><button class="btn" data-gr="export">📥 匯出此考試 Excel</button><button class="btn danger" data-gr="del">刪除此考試</button>':'')+'</div>'+
+ '<div class="row small">每次考試的實作分 ＝ 基本分 <input type="number" class="inp" id="grBase" value="'+q.base+'" min="0" max="100" style="width:72px"> ＋ 加成（滿分 <input type="number" class="inp" id="grPool" value="'+q.pool+'" min="0" max="100" style="width:72px">）；每項選 1–10 分，按配分比例加成。低於 <input type="number" class="inp" id="grPass" value="'+q.pass+'" min="0" max="100" style="width:72px"> 分算「未通過」。</div></div>';
+ if(!gb)return h+'<div class="panel small">還沒有考試，請先在上方輸入名稱、選直笛或歌唱後新增。</div>';
+ const T=GR_T[gb.type];
+ h+='<div class="panel"><h3 style="margin:0 0 6px">'+esc(gb.name)+' <span class="small">'+T.name+'　配分：'+grHint(gb.type)+'</span></h3><div class="grwrap"><table class="grt"><thead><tr><th class="c1">座號</th><th class="c2">姓名</th>';
+ T.items.forEach(it=>{h+='<th>'+it[1]+'<br><small>'+it[2]+'%</small></th>';});
+ h+='<th>加成分</th><th>實作分</th></tr></thead><tbody>';
+ let sum=0,cnt=0;
+ c.students.slice().sort((a,b)=>a.no-b.no).forEach(s=>{const sc=gb.sc[s.no]||{},r=grExam(gb,s.no);if(r.n){sum+=r.tot;cnt++;}
+  h+='<tr><td class="c1"><b>'+s.no+'</b></td><td class="c2">'+esc(s.name)+'</td>';
+  T.items.forEach(it=>{const k=gb.type+'_'+it[0];h+='<td><select data-gs="'+s.no+'|'+k+'">'+grScoreOpts(sc[k])+'</select></td>';});
+  h+='<td data-gt="'+s.no+'|b">'+(r.n?gr1(r.bonus):'–')+'</td><td class="grtot" data-gt="'+s.no+'|t">'+(r.n?gr1(r.tot)+(r.n<r.all?'<sup>*</sup>':''):'–')+'</td></tr>';});
+ return h+'</tbody></table></div><div class="small">＊ 還有項目沒評分（沒評的先以 0 加成計算）；完全沒評的同學不列入成績。'+(cnt?'　已評 '+cnt+' 人，平均 '+gr1(sum/cnt)+' 分':'')+'</div></div>';}
+function renderGmgr(){
+ const c=cur(),el=$('#view-gmgr');$('#view-tasks').innerHTML='';if(!c){el.innerHTML='';return;}
+ if(grLock(el))return;grFix(c);const q=grSet();
+ let h='<div class="panel"><h2>🗂️ 成績管理（彙整全部成績）</h2><div class="row"><button class="btn" data-gr="xall">📥 匯出本班 Excel</button><button class="btn" data-gr="xevery">📥 匯出全部班級成績</button><button class="btn" data-gr="lock">🔒 鎖定</button><button class="btn sm" data-gr="chpw">🔑 改密碼</button></div><div class="small">總成績 ＝ 實作評量 60% ＋ 筆記與寫譜 20% ＋ 平時表現 20%。實作評量 ＝ 各次考試成績（基本分 '+q.base+' ＋ 加成）取平均；有直笛和歌唱兩種考試時，兩者各占一半（各 30%）。筆記與寫譜、平時表現在這裡直接選 1–10 分（10 分＝拿滿 20%）。</div></div>';
+ h+='<div class="panel"><div class="grwrap"><table class="grt"><thead><tr><th class="c1">座號</th><th class="c2">姓名</th>';
+ c.grades.forEach(g=>{h+='<th>'+esc(g.name)+'<br><small>'+GR_T[g.type].pn+'</small></th>';});
+ h+='<th>直笛平均</th><th>歌唱平均</th><th>實作評量<br><small>60%</small></th><th>筆記與寫譜<br><small>1–10 ・20%</small></th><th>平時表現<br><small>1–10 ・20%</small></th><th>總成績</th></tr></thead><tbody>';
+ let sum=0,cnt=0;
+ c.students.slice().sort((a,b)=>a.no-b.no).forEach(s=>{const r=grSum(c,s.no),f=x=>x==null?'–':gr1(x);if(r.perf!=null){sum+=r.tot;cnt++;}
+  h+='<tr><td class="c1"><b>'+s.no+'</b></td><td class="c2">'+esc(s.name)+'</td>';
+  c.grades.forEach(g=>{const e=grExam(g,s.no);h+='<td>'+(e.n?gr1(e.tot):'–')+'</td>';});
+  h+='<td>'+f(r.ra)+'</td><td>'+f(r.sa)+'</td><td>'+(r.perf!=null?gr1(r.perf*0.6):'–')+'</td><td><select data-gd="'+s.no+'|note">'+grScoreOpts(r.nt)+'</select></td><td><select data-gd="'+s.no+'|daily">'+grScoreOpts(r.dy)+'</select></td><td class="grtot" data-gt="'+s.no+'|tot">'+gr1(r.tot)+(r.full?'':'<sup>*</sup>')+'</td></tr>';});
+ el.innerHTML=h+'</tbody></table></div><div class="small">＊ 還有項目沒有成績（沒有的先以 0 計算）。'+(c.grades.length?'':'　還沒有任何考試，請先到「考試成績」新增。')+(cnt?'　全班平均 '+gr1(sum/cnt)+' 分':'')+'</div></div>';}
+function crc32(u8){let c,crc=-1;if(!crc32.t){crc32.t=[];for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;crc32.t[n]=c;}}for(let i=0;i<u8.length;i++)crc=crc32.t[(crc^u8[i])&255]^(crc>>>8);return (crc^-1)>>>0;}
+function zipStore(files){const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+ files.forEach(f=>{const n=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+  const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);h.setUint32(14,crc,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,n.length,true);
+  parts.push(new Uint8Array(h.buffer),n,f.data);
+  const d=new DataView(new ArrayBuffer(46));d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x0800,true);d.setUint16(14,0x21,true);d.setUint32(16,crc,true);d.setUint32(20,sz,true);d.setUint32(24,sz,true);d.setUint16(28,n.length,true);d.setUint32(42,off,true);
+  cd.push(new Uint8Array(d.buffer),n);off+=30+n.length+sz;});
+ let cdl=0;cd.forEach(x=>{cdl+=x.length;});
+ const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdl,true);e.setUint32(16,off,true);
+ return new Blob(parts.concat(cd,[new Uint8Array(e.buffer)]),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}
+function colL(i){let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;}
+function xlsxBlob(rows,sheet){
+ const SH=(rows[0]&&rows[0].rows)?rows:[{name:sheet,rows:rows}];
+ const x=t=>String(t).replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+ const cells=rs=>{let sd='';rs.forEach((r,ri)=>{sd+='<row r="'+(ri+1)+'">';r.forEach((v,ci)=>{if(v===''||v==null)return;const ref=colL(ci)+(ri+1),st=ri<2?' s="1"':'';sd+=typeof v==='number'?'<c r="'+ref+'"'+st+'><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"'+st+'><is><t>'+x(v)+'</t></is></c>';});sd+='</row>';});return sd;};
+ const enc=new TextEncoder(),f=(n,t)=>({name:n,data:enc.encode(t)}),X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',M='http://schemas.openxmlformats.org/spreadsheetml/2006/main',O='application/vnd.openxmlformats-officedocument.spreadsheetml.',N=SH.length;
+ let ct='',wb='',rl='';SH.forEach((s,i)=>{ct+='<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="'+O+'worksheet+xml"/>';wb+='<sheet name="'+x(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>';rl+='<Relationship Id="rId'+(i+1)+'" Type="'+R+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>';});
+ const files=[
+  f('[Content_Types].xml',X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="'+O+'sheet.main+xml"/>'+ct+'<Override PartName="/xl/styles.xml" ContentType="'+O+'styles+xml"/></Types>'),
+  f('_rels/.rels',X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+R+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+  f('xl/workbook.xml',X+'<workbook xmlns="'+M+'" xmlns:r="'+R+'"><sheets>'+wb+'</sheets></workbook>'),
+  f('xl/_rels/workbook.xml.rels',X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rl+'<Relationship Id="rId'+(N+1)+'" Type="'+R+'/styles" Target="styles.xml"/></Relationships>'),
+  f('xl/styles.xml',X+'<styleSheet xmlns="'+M+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')];
+ SH.forEach((s,i)=>files.push(f('xl/worksheets/sheet'+(i+1)+'.xml',X+'<worksheet xmlns="'+M+'"><sheetData>'+cells(s.rows)+'</sheetData></worksheet>')));
+ return zipStore(files);}
+function grSave(c,name,rows){const a=document.createElement('a');a.href=URL.createObjectURL(xlsxBlob(rows,'成績'));a.download=(c.name+'_'+name+'.xlsx').replace(/[\\/:*?"<>|]/g,'_');document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);toast('已匯出 Excel');}
+function grExport(c){const gb=c.grades.find(x=>x.id===c.grSel);if(!gb)return;const q=grSet(),T=GR_T[gb.type],r1=x=>Math.round(x*10)/10;
+ const rows=[[c.name+'　'+gb.name+'（'+T.pn+'）　基本分 '+q.base+' ＋ 加成滿分 '+q.pool]],hd=['座號','姓名'];
+ T.items.forEach(it=>hd.push(it[1]+'('+it[2]+'%)'));hd.push('加成分','實作分(含基本分)','已評項目');rows.push(hd);
+ c.students.slice().sort((a,b)=>a.no-b.no).forEach(s=>{const sc=gb.sc[s.no]||{},r=grExam(gb,s.no),row=[s.no,s.name];
+  T.items.forEach(it=>row.push(sc[gb.type+'_'+it[0]]||''));row.push(r.n?r1(r.bonus):'',r.n?r1(r.tot):'',r.n+'/'+r.all);rows.push(row);});
+ grSave(c,gb.name+'_考試成績',rows);}
+function grAllRows(c){grFix(c);const r1=x=>x==null?'':Math.round(x*10)/10;
+ const rows=[[c.name+'　成績總表（總成績＝實作評量60%＋筆記與寫譜20%＋平時表現20%）']],hd=['座號','姓名'];
+ c.grades.forEach(g=>hd.push(g.name+'('+GR_T[g.type].pn+')'));hd.push('直笛平均','歌唱平均','實作評量(0-100)','實作×60%','筆記與寫譜(1-10)','筆記×20%','平時表現(1-10)','平時×20%','總成績');rows.push(hd);
+ c.students.slice().sort((a,b)=>a.no-b.no).forEach(s=>{const r=grSum(c,s.no),row=[s.no,s.name];
+  c.grades.forEach(g=>{const e=grExam(g,s.no);row.push(e.n?r1(e.tot):'');});
+  row.push(r1(r.ra),r1(r.sa),r1(r.perf),r.perf!=null?r1(r.perf*0.6):'',r.nt||'',r.nt?r.nt*2:'',r.dy||'',r.dy?r.dy*2:'',r1(r.tot));rows.push(row);});
+ return rows;}
+function grExportAll(c){grSave(c,'成績總表',grAllRows(c));}
+function grExportEvery(){const used={},sheets=S.classes.map((k,i)=>{let n=(k.name||('班級'+(i+1))).replace(/[\\\/:*?\[\]]/g,'_').slice(0,28);while(used[n])n=n.slice(0,25)+'_'+(i+1);used[n]=1;return {name:n,rows:grAllRows(k)};});
+ const a=document.createElement('a');a.href=URL.createObjectURL(xlsxBlob(sheets));a.download='全部班級成績.xlsx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);toast('已匯出全部班級成績');}
+['#view-tasks','#view-gmgr'].forEach(sel=>{const el=$(sel);
+ el.addEventListener('click',async e=>{const b=e.target.closest('[data-gr]');if(!b)return;const c=cur(),a=b.dataset.gr;
+  if(a==='setpw'){const p1=el.querySelector('#grP1').value,p2=el.querySelector('#grP2').value;if(p1.length<4){toast('密碼至少 4 碼');return;}if(p1!==p2){toast('兩次輸入不一樣');return;}S.settings.grPw=await grHash(p1);grOK=true;save();renderView();return;}
+  if(a==='unlock'){const i=el.querySelector('#grP1');if(await grHash(i.value)===S.settings.grPw){grOK=true;renderView();}else{toast('密碼不對');i.value='';}return;}
+  if(a.indexOf('sub:')===0){grSub=a.slice(4);if(grSub==='hw')grOK=false;renderView();return;}
+  if(!grOK||!c)return;grFix(c);
+  if(a==='lock'){grOK=false;renderView();}
+  else if(a.indexOf('sub:')===0){grSub=a.slice(4);renderView();}
+  else if(a==='xevery')grExportEvery();
+  else if(a==='new'){const n=el.querySelector('#grName').value.trim();if(!n){toast('請輸入考試名稱');return;}const g={id:uid(),name:n.slice(0,30),day:isoDay(),type:el.querySelector('#grNewType').value,sc:{}};c.grades.push(g);c.grSel=g.id;grSync(c);save();renderView();}
+  else if(a==='del'){const gb=c.grades.find(x=>x.id===c.grSel);if(!gb)return;confirmBox('刪除「'+gb.name+'」？','這次考試的所有分數會一起刪除，無法復原。','刪除',()=>{c.grades=c.grades.filter(x=>x!==gb);c.grSel=null;grSync(c);save();renderView();},true);}
+  else if(a==='export')grExport(c);
+  else if(a==='xall')grExportAll(c);
+  else if(a==='chpw'){modal('<h2>🔑 更改成績密碼</h2><div class="row"><input type="password" class="inp" id="gcO" placeholder="目前密碼"></div><div class="row"><input type="password" class="inp" id="gcN" placeholder="新密碼（至少 4 碼）"></div><div class="acts"><button class="btn" data-act="no">取消</button><button class="btn pri" data-keep="gpw">更改</button></div>','',{gpw:async()=>{if(await grHash($('#gcO').value)!==S.settings.grPw){toast('目前密碼不對');return;}const n=$('#gcN').value;if(n.length<4){toast('新密碼至少 4 碼');return;}S.settings.grPw=await grHash(n);save();closeModal();toast('密碼已更新');}});}
+ });
+ el.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='grP1'||e.target.id==='grP2')){const b=el.querySelector('[data-gr=unlock],[data-gr=setpw]');if(b)b.click();}});
+ el.addEventListener('change',e=>{const t=e.target,c=cur();if(!c||!grOK)return;grFix(c);
+  if(t.id==='grNewType'){el.querySelector('#grNewHint').textContent='配分：'+grHint(t.value);return;}
+  if(t.id==='grSel'){c.grSel=t.value;save();renderView();return;}
+  if(t.id==='grCurType'){const gb=c.grades.find(x=>x.id===c.grSel);if(gb){gb.type=t.value;grSync(c);save();renderView();}return;}
+  if(t.id==='grBase'||t.id==='grPool'||t.id==='grPass'){S.settings[t.id]=Math.max(0,Math.min(100,+t.value||0));grSync(c);save();renderView();return;}
+  if(t.dataset.gs){const gb=c.grades.find(x=>x.id===c.grSel);if(!gb)return;const p=t.dataset.gs.split('|'),no=p[0];gb.sc[no]=gb.sc[no]||{};if(t.value)gb.sc[no][p[1]]=+t.value;else delete gb.sc[no][p[1]];
+   const r=grExam(gb,no),b=el.querySelector('[data-gt="'+no+'|b"]'),tt=el.querySelector('[data-gt="'+no+'|t"]');if(b)b.textContent=r.n?gr1(r.bonus):'–';if(tt)tt.innerHTML=r.n?gr1(r.tot)+(r.n<r.all?'<sup>*</sup>':''):'–';grSync(c);save();return;}
+  if(t.dataset.gd){const p=t.dataset.gd.split('|'),no=p[0];c.daily[no]=c.daily[no]||{};if(t.value)c.daily[no][p[1]]=+t.value;else delete c.daily[no][p[1]];
+   const r=grSum(c,no),tt=el.querySelector('[data-gt="'+no+'|tot"]');if(tt)tt.innerHTML=gr1(r.tot)+(r.full?'':'<sup>*</sup>');save();}});
+});
+
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b){view=b.dataset.view;selSeat=null;renderView();}});
 $('#classSel').addEventListener('change',e=>{S.cur=e.target.value;selSeat=null;save();renderAll();});
 save();renderAll();
-auRefresh(false).catch(()=>{}).then(()=>{const m=location.hash.match(/ctsync=([^|]+)\|([^&]+)/);if(m){history.replaceState(null,'',location.href.split('#')[0]);syConnect(decodeURIComponent(m[1]),decodeURIComponent(m[2]),true);}else syStart();});
+(()=>{const m=location.hash.match(/ctsync=([^|]+)\|([^&]+)/);if(m){history.replaceState(null,'',location.href.split('#')[0]);syConnect(decodeURIComponent(m[1]),decodeURIComponent(m[2]),true);}else syStart();})();
 idbOpen().then(idbLoad).then(()=>{if(Object.keys(PH).length)renderView();});
 /* ---------- 收件匣：直笛守護者／唱名泡泡送來的小組加分 ----------
    同一台裝置：透過瀏覽器的 localStorage（classtown_inbox）
