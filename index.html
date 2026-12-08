@@ -1719,7 +1719,7 @@ function renderSettings(){
     '<div class="panel"><h2>🎒 學用品項目</h2><div class="chips">'+S.supplies.map((it,i)=>'<span class="chip">'+esc(it)+' <button class="btn sm danger" data-b="supdel" data-i="'+i+'">×</button></span>').join('')+'</div><div class="row"><input type="text" id="supNew" placeholder="新增項目，例如：直笛" style="width:200px"><button class="btn" data-b="supadd">＋ 新增</button></div></div>'+
     '<div class="panel"><h2>🧹 下課檢查與其他</h2><div class="row">'+chk('cleanOn','下課時進行「小組長檢查」')+'　最後確認的幹部名稱 <input type="text" data-set="finalRole" value="'+esc(s.finalRole)+'" style="width:110px"></div><div class="small">檢查項目可以在檢查畫面按「✏️ 編輯檢查項目」修改。</div>'+
     '<div class="row">'+chk('sound','音效')+'</div></div>'+
-    syncPanelHTML()+'<div class="panel"><h2>💾 備份</h2><div class="small">資料存在這台裝置的這個瀏覽器裡。換裝置或清除瀏覽資料前，請先下載備份檔（含照片）。</div><div class="row"><button class="btn pri" data-b="export">⬇️ 下載備份檔</button><label class="file btn">⬆️ 從備份檔還原<input type="file" accept=".json,application/json" id="importFile"></label></div></div>';
+    auPanelHTML()+syncPanelHTML()+'<div class="panel"><h2>💾 備份</h2><div class="small">資料存在這台裝置的這個瀏覽器裡。換裝置或清除瀏覽資料前，請先下載備份檔（含照片）。</div><div class="row"><button class="btn pri" data-b="export">⬇️ 下載備份檔</button><label class="file btn">⬆️ 從備份檔還原<input type="file" accept=".json,application/json" id="importFile"></label></div></div>';
 }
 $('#view-settings').addEventListener('change',e=>{
   const t=e.target,k=t.dataset.set;
@@ -1747,6 +1747,9 @@ $('#view-settings').addEventListener('click',e=>{
   if(a==='gmadd'){S.games.push({icon:'🎮',name:'新遊戲',url:''});save();renderSettings();return;}
   if(a==='gmdel'){S.games.splice(+b.dataset.i,1);save();renderSettings();return;}
   if(a==='gmreset'){S.games=DEF_GAMES.map(x=>Object.assign({},x));save();renderSettings();return;}
+  if(a==='auin'){auLoginModal();return;}
+  if(a==='auout'){confirmBox('登出老師帳號？','這台裝置會停止同步，直到再次登入。資料不會被刪除。','登出',()=>{auSet({});AUTH_T='';if(SY&&SY.es)try{SY.es.close();}catch(e){}renderSettings();});return;}
+  if(a==='auuid'){const u=auGet().uid||'';(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast('已複製 UID'),()=>modal('<h2>老師 UID</h2><textarea style="width:100%;height:60px">'+esc(u)+'</textarea><div class="acts"><button class="btn pri" data-act="x">好</button></div>'));return;}
   if(a==='syon'){syConnect($('#syU').value,$('#syR').value,false);return;}
   if(a==='syoff'){confirmBox('中斷同步？','這台裝置之後只會存在自己的瀏覽器，資料不會被刪除。','中斷',()=>{const c=syGet();c.on=false;sySet(c);syStart();renderSettings();});return;}
   if(a==='synow'){if(SY)SY.last=0;toast('同步中…');return;}
@@ -1783,7 +1786,58 @@ function m3(b,l,r){ // 三方合併：base、這台、雲端
     return ord.map(k=>m3(bm[k],lm[k],rm[k])).filter(x=>x!==undefined);}
   return l===undefined&&b!==undefined?undefined:l;
 }
-const syURL=(cfg,p)=>String(cfg.u).replace(/\/+$/,'')+'/classtown/'+encodeURIComponent(cfg.r)+p+'.json';
+let AUTH_T='';
+const syURL=(cfg,p)=>String(cfg.u).replace(/\/+$/,'')+'/classtown/'+encodeURIComponent(cfg.r)+p+'.json'+(AUTH_T?'?auth='+encodeURIComponent(AUTH_T):'');
+/* ---------- 老師登入（Firebase Authentication，Email＋密碼） ---------- */
+const AUK='classtown_auth';
+function auGet(){try{return JSON.parse(localStorage.getItem(AUK))||{};}catch(e){return {};}}
+function auSet(o){try{localStorage.setItem(AUK,JSON.stringify(o));}catch(e){}}
+async function auPost(url,opt){const r=await fetch(url,opt);let j={};try{j=await r.json();}catch(e){}
+  if(!r.ok){const er=new Error((j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status));er.status=r.status;throw er;}return j;}
+async function auLogin(key,email,pw){
+  const j=await auPost('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:pw,returnSecureToken:true})});
+  auSet({k:key,e:j.email||email,uid:j.localId,rt:j.refreshToken,it:j.idToken,exp:Date.now()+(+j.expiresIn||3600)*1000});
+  AUTH_T=j.idToken;return j;
+}
+async function auRefresh(force){
+  const a=auGet();if(!a.rt||!a.k){AUTH_T='';return false;}
+  if(!force&&a.it&&a.exp-Date.now()>300000){AUTH_T=a.it;return true;}
+  try{
+    const j=await auPost('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(a.k),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(a.rt)});
+    a.it=j.id_token;a.rt=j.refresh_token||a.rt;a.exp=Date.now()+(+j.expires_in||3600)*1000;auSet(a);AUTH_T=a.it;return true;
+  }catch(e){
+    if(e&&(e.status===400||e.status===401)){auSet({});AUTH_T='';return false;} // 帳號停用、密碼已改：要求重新登入
+    if(a.it&&a.exp>Date.now()){AUTH_T=a.it;return true;}return false;               // 只是網路不穩：先用還沒過期的
+  }
+}
+async function auTick(){
+  const before=AUTH_T;const ok=await auRefresh(false);
+  if(AUTH_T!==before&&SY&&SY.es){try{SY.es.close();}catch(e){}try{const es=new EventSource(syURL(syGet(),'/doc'));es.addEventListener('put',()=>{if(SY)SY.last=0;});SY.es=es;}catch(e){}}
+  return ok;
+}
+setInterval(auTick,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auTick();});
+const AU_ERR={EMAIL_NOT_FOUND:'找不到這個帳號。請到 Firebase → Authentication → Users 確認有新增這個 Email。',INVALID_PASSWORD:'密碼不對。',INVALID_LOGIN_CREDENTIALS:'Email 或密碼不對。',USER_DISABLED:'這個帳號被停用了。',TOO_MANY_ATTEMPTS_TRY_LATER:'嘗試次數太多，請稍後再試。',API_KEY_INVALID:'API 金鑰不對，請重新複製。',OPERATION_NOT_ALLOWED:'Firebase 還沒開啟「電子郵件／密碼」登入方式（Authentication → 登入方式）。'};
+function auMsg(e){const m=String(e&&e.message||'');const k=Object.keys(AU_ERR).find(x=>m.indexOf(x)===0||m.indexOf(x)>=0);return k?AU_ERR[k]:(e&&e.status?'登入失敗（'+m+'）':'連不上網路，登入失敗。');}
+function auLoginModal(after,note){
+  const a=auGet();
+  modal('<h2>🔐 老師登入</h2><div style="text-align:left;line-height:1.7">'+(note?'<div class="small" style="margin-bottom:6px">'+note+'</div>':'')+
+    '<div class="row">Email <input type="text" id="auE" value="'+esc(a.e||'')+'" autocomplete="username" style="width:min(300px,100%)"></div>'+
+    '<div class="row">密碼 <input type="password" id="auP" autocomplete="current-password" style="width:min(300px,100%);border:1px solid #d6cfbf;border-radius:8px;padding:6px 9px"></div>'+
+    '<div class="row">API 金鑰 <input type="text" id="auK" value="'+esc(a.k||'')+'" placeholder="AIza 開頭" style="width:min(300px,100%)"></div>'+
+    '<div class="small">API 金鑰在 Firebase 專案設定 → 一般 → 「網路 API 金鑰」。這台裝置只會記住登入憑證，不會存密碼。</div><div id="auErr" class="small" style="color:#c0392b;min-height:20px"></div></div>'+
+    '<div class="acts"><button class="btn" data-act="x">取消</button><button class="btn pri" data-keep="login">登入</button></div>','',{
+    login:async()=>{const em=$('#auE').value.trim(),pw=$('#auP').value,key=$('#auK').value.trim(),er=$('#auErr');
+      if(!em||!pw||!key){er.textContent='三個欄位都要填。';return;}
+      er.style.color='#555';er.textContent='登入中…';
+      try{await auLogin(key,em,pw);closeModal();toast('✅ 已登入老師帳號');if(SY)SY.last=0;if(after)after();else{try{renderSettings();}catch(e){}}}
+      catch(e){er.style.color='#c0392b';er.textContent=auMsg(e);}}});
+}
+function auPanelHTML(){
+  const a=auGet();
+  return '<div class="panel"><h2>🔐 老師登入</h2><div class="small">資料庫改成「只有老師登入後才能讀寫」，學生姓名、照片、警告紀錄才不會被別人看到。每台要同步的電腦／平板都要登入一次。</div>'+
+    (a.rt?'<div class="row">已登入：<b>'+esc(a.e||'')+'</b></div><div class="row">老師 UID：<code id="auUid">'+esc(a.uid||'')+'</code><button class="btn sm" data-b="auuid">📋 複製 UID</button></div><div class="small">UID 是寫進 Firebase 規則用的，只需要在第一次設定規則時複製。</div><div class="row"><button class="btn danger" data-b="auout">登出</button></div>'
+    :'<div class="row"><button class="btn pri" data-b="auin">🔐 登入老師帳號</button></div>')+'</div>';
+}
 function syBusy(){const a=document.activeElement;return $('#overlay').classList.contains('show')||$('#clean').classList.contains('show')||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));}
 function syBase(){try{const t=localStorage.getItem(SYB);return t?JSON.parse(t):null;}catch(e){return null;}}
 function sySetBase(d){try{localStorage.setItem(SYB,JSON.stringify(d));}catch(e){}}
@@ -1797,7 +1851,7 @@ async function syFetchDoc(cfg){
 async function syPutDoc(cfg,d,etag){
   const body=JSON.stringify(JSON.stringify(d));let r;
   if(etag){try{r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body,headers:{'if-match':etag}});if(r.status===412)return false;if(r.ok)return true;}catch(e){}}
-  r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body});if(!r.ok)throw new Error('HTTP '+r.status);return true;
+  r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body});if(!r.ok){const er=new Error('HTTP '+r.status);er.status=r.status;throw er;}return true;
 }
 function applyDoc(M){
   const cu=S.cur;S=JSON.parse(JSON.stringify(M));S.cur=cu;fixState();
@@ -1816,7 +1870,9 @@ async function syncNow(){
       sySetBase(M);if(!sameJ(M,L))applyDoc(M);break;
     }
     syStatus('ok','已連線・資料會自動同步（房間：'+cfg.r+'）');
-  }catch(e){syStatus('err','暫時連不到雲端，資料先存在這台裝置，恢復連線後會自動補上。');}
+  }catch(e){
+    if(e&&(e.status===401||e.status===403)){const ok=await auTick();syStatus('err',ok?'登入憑證更新中，稍後會自動重試。':'需要登入老師帳號：到「設定」→「🔐 老師登入」。資料先存在這台裝置。');}
+    else syStatus('err','暫時連不到雲端，資料先存在這台裝置，恢復連線後會自動補上。');}
   SY.busy=false;
 }
 function syncSoon(){if(!SY)return;SY.dirty=true;}
@@ -1840,7 +1896,7 @@ async function syConnect(u,r,join){
   if(!/^[A-Za-z0-9_-]{4,40}$/.test(r)){toast('房間代碼請用 4～40 個英文、數字');return;}
   const cfg={u:u,r:r,on:true};let R=null;
   try{R=(await syFetchDoc(cfg)).doc;}catch(e){const st=e&&e.status;
-    if(st===401||st===403)modal('<h2>☁️ 資料庫拒絕連線</h2><div style="text-align:left;line-height:1.8">網址是對的，但 Firebase 的<b>讀寫權限被關掉了</b>（測試模式通常 30 天後會自動到期）。<br>請到 Firebase 控制台 → Realtime Database →「規則」，把規則改成：<pre style="background:#f1f5f9;border-radius:8px;padding:8px;text-align:left">{\n  "rules": {\n    ".read": true,\n    ".write": true\n  }\n}</pre>按「發布」後，再回來按「開始同步」。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
+    if(st===401||st===403){if(!auGet().rt)auLoginModal(()=>syConnect(u,r,join),'這個資料庫需要先登入老師帳號才能同步。');else modal('<h2>☁️ 資料庫拒絕連線</h2><div style="text-align:left;line-height:1.8">已登入，但這個帳號沒有權限。請確認 Firebase 規則裡的老師 UID，和「設定 → 🔐 老師登入」顯示的 UID 一樣。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');}
     else if(st===404)modal('<h2>☁️ 找不到這個資料庫</h2><div style="text-align:left;line-height:1.8">這個網址沒有對應的 Firebase 資料庫。請到 Firebase 控制台 → Realtime Database，複製最上方的網址（像 <code>https://xxxx-default-rtdb.firebaseio.com</code> 或 <code>…firebasedatabase.app</code>），整段貼上，前後不要有空格。</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
     else modal('<h2>☁️ 連不到資料庫</h2><div style="text-align:left;line-height:1.8">'+(st?'資料庫回應錯誤（代碼 '+st+'）。':'這台裝置連不上網路，或網址打錯了。')+'<br>請確認：<br>1. 平板有連上網路<br>2. 網址從 Firebase 控制台整段複製，前後沒有空格<br>3. Firebase 專案沒有被刪除或停用</div><div class="acts"><button class="btn pri" data-act="x">知道了</button></div>');
     return;}
@@ -1858,7 +1914,7 @@ function syncPanelHTML(){
   return '<div class="panel"><h2>☁️ 平板同步</h2><div class="small">讓老師電腦和平板使用同一份資料（名單、座位、點數、金幣、麥田、樂透、照片…），任何一台修改，其他台幾秒內就會更新。需要一個 Firebase 即時資料庫（可以和節奏小鎮用同一個）。</div>'+
     (c.on?'<div class="row"><b id="syncMsg">'+esc(SY&&SY.msg||'連線中…')+'</b></div><div class="row">資料庫：<code>'+esc(c.u)+'</code>　房間：<b>'+esc(c.r)+'</b></div>'+
       '<div class="row"><button class="btn pri" data-b="sylink">📋 複製平板連結</button><button class="btn" data-b="synow">🔄 立即同步</button><button class="btn danger" data-b="syoff">中斷同步</button></div>'+
-      '<div class="small">在平板上打開這個連結，就會自動連上同一個房間。知道連結的人都能看到和修改資料（包含學生姓名與照片），請只分享給自己的裝置。</div>'
+      '<div class="small">在平板上打開這個連結，就會自動連上同一個房間。平板打開連結後，還需要用老師帳號登入一次才能讀寫資料。連結本身不含密碼。</div>'
     :'<div class="row">Firebase 網址 <input type="text" id="syU" value="'+esc(c.u||ru)+'" placeholder="https://xxxx-default-rtdb.firebaseio.com" style="width:min(420px,100%)"></div><div class="row">房間代碼 <input type="text" id="syR" value="'+esc(room)+'" style="width:160px"><span class="small">每台裝置要用同一個代碼；建議用不好猜的代碼</span></div><div class="row"><button class="btn pri" data-b="syon">☁️ 開始同步</button></div>')+'</div>';
 }
 
@@ -1995,7 +2051,7 @@ function grExportEvery(){const used={},sheets=S.classes.map((k,i)=>{let n=(k.nam
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b){view=b.dataset.view;selSeat=null;renderView();}});
 $('#classSel').addEventListener('change',e=>{S.cur=e.target.value;selSeat=null;save();renderAll();});
 save();renderAll();
-(()=>{const m=location.hash.match(/ctsync=([^|]+)\|([^&]+)/);if(m){history.replaceState(null,'',location.href.split('#')[0]);syConnect(decodeURIComponent(m[1]),decodeURIComponent(m[2]),true);}else syStart();})();
+auRefresh(false).catch(()=>{}).then(()=>{const m=location.hash.match(/ctsync=([^|]+)\|([^&]+)/);if(m){history.replaceState(null,'',location.href.split('#')[0]);syConnect(decodeURIComponent(m[1]),decodeURIComponent(m[2]),true);}else syStart();});
 idbOpen().then(idbLoad).then(()=>{if(Object.keys(PH).length)renderView();});
 /* ---------- 收件匣：直笛守護者／唱名泡泡送來的小組加分 ----------
    同一台裝置：透過瀏覽器的 localStorage（classtown_inbox）
