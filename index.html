@@ -1040,7 +1040,17 @@ function activeGroups(c){const sm=seatOf(c);return GROUPS.filter(g=>c.students.s
 function cleanPassed(cl,g){return S.cleanItems.every((x,i)=>cl.done[g+'_'+i]);}
 function lessonScore(c,g){const ses=c.session;if(!ses)return 0;const sm=seatOf(c);let t=ses.gAdd[g]||0;Object.keys(ses.bonus||{}).forEach(no=>{if(sm[no]&&+sm[no][0]===g)t+=ses.bonus[no]||0;});return t;}
 function denseRank(act,val){const vs=[...new Set(act.map(val))].sort((x,y)=>y-x),r={};act.forEach(g=>{const k=vs.indexOf(val(g))+1;if(k<=3)r[g]=k;});return r;}
+async function remoteEnded(c){ // 雲端是否已有這節課的下課紀錄（另一台已結算）
+  const cfg=syGet();if(!SY||!cfg.on||!c||!c.session)return false;
+  try{const r=(await syFetchDoc(cfg)).doc,rc=r&&r.classes&&r.classes.find(x=>x.id===c.id);
+    return !!(rc&&Array.isArray(rc.lessons)&&rc.lessons.some(x=>x&&x.start===c.session.start));}catch(e){return false;}}
+async function adoptEnded(){
+  try{closeClean();}catch(e){}try{closeModal();}catch(e){}
+  await syncNow(true);renderAll();toast('另一台裝置已經下課結算了，這台已同步，不會重複結算');}
 function settle(){
+  const c0=cur();if(!c0||!c0.session)return;
+  remoteEnded(c0).then(ended=>{if(ended)adoptEnded();else settle0();});}
+function settle0(){
   const c=cur(),ses=c&&c.session;if(!ses)return;if(!ses.luckyDone){luckyStar(c,()=>settle());return;}const act=activeGroups(c),pts=[+S.settings.rk1,+S.settings.rk2,+S.settings.rk3];
   let rk=denseRank(act,g=>lessonScore(c,g));
   const draw=()=>{const any=act.some(g=>rk[g]);modal('<h2>🏅 本節分組名次</h2><div class="small">依<b>這節課</b>各組得到的分數排名（不看累積金幣），<b>同分的組別同一個名次</b>（例如第 2、3 組同分，兩組都是第 2 名）。點組別可以手動切換名次。每位出席組員都會加個人 ⭐（小組金幣也一起加）。</div><div class="rkg">'+act.map(g=>{const r=rk[g];return '<button class="rkb'+(r?' on':'')+'" data-keep="pk" data-g="'+g+'" style="--gc:'+GC[g][1]+';background:'+GC[g][0]+'"><b>第 '+g+' 組</b><span>本節得分 +'+lessonScore(c,g)+'</span><span>'+(r?'第 '+r+' 名　每人 ⭐+'+pts[r-1]:'—')+'</span></button>';}).join('')+'</div>'+
@@ -1777,10 +1787,17 @@ function docOf(){const d=JSON.parse(JSON.stringify(S));delete d.cur;return d;}
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const sameJ=(a,b)=>JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b);
 const akey=x=>isObj(x)?(x.id||x.start||x.at||null):null;
+function mSes(b,l,r){ // 「上課中」狀態：任何一台已下課，就以下課為準
+  const live=l==null?r:l;if(live==null)return null;
+  if(b&&b.start===live.start)return null;
+  return live;}
+function sesFix(d){ // 課堂紀錄裡已經有這節課，代表它已下課，不能再是「上課中」
+  if(d&&Array.isArray(d.classes))d.classes.forEach(c=>{if(c&&c.session&&Array.isArray(c.lessons)&&c.lessons.some(x=>x&&x.start===c.session.start))c.session=null;});
+  return d;}
 function m3(b,l,r){ // 三方合併：base、這台、雲端
   if(sameJ(l,r))return l;if(sameJ(b,l))return r;if(sameJ(b,r))return l;
   if(typeof l==='number'&&typeof r==='number'&&typeof b==='number')return Math.round((l+r-b)*1000)/1000;
-  if(isObj(l)&&isObj(r)){const o={},B=isObj(b)?b:{};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const v=m3(B[k],l[k],r[k]);if(v!==undefined)o[k]=v;});return o;}
+  if(isObj(l)&&isObj(r)){const o={},B=isObj(b)?b:{};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const v=(k==='session'&&(l[k]==null||r[k]==null))?mSes(B[k],l[k],r[k]):m3(B[k],l[k],r[k]);if(v!==undefined)o[k]=v;});return o;}
   if(Array.isArray(l)&&Array.isArray(r)&&l.concat(r).every(x=>akey(x))){
     const bm={},lm={},rm={},ord=[];(Array.isArray(b)?b:[]).forEach(x=>{if(akey(x))bm[akey(x)]=x;});
     l.forEach(x=>lm[akey(x)]=x);r.forEach(x=>{rm[akey(x)]=x;ord.push(akey(x));});l.forEach(x=>{if(!(akey(x) in rm))ord.push(akey(x));});
@@ -1816,7 +1833,7 @@ async function auTick(){
   if(AUTH_T!==before&&SY&&SY.es){try{SY.es.close();}catch(e){}try{const es=new EventSource(syURL(syGet(),'/doc'));es.addEventListener('put',()=>{if(SY)SY.last=0;});SY.es=es;}catch(e){}}
   return ok;
 }
-setInterval(auTick,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auTick();});
+setInterval(auTick,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){auTick();if(SY)SY.last=0;}});['online','pageshow','focus'].forEach(ev=>window.addEventListener(ev,()=>{if(SY)SY.last=0;}));
 const AU_ERR={EMAIL_NOT_FOUND:'找不到這個帳號。請到 Firebase → Authentication → Users 確認有新增這個 Email。',INVALID_PASSWORD:'密碼不對。',INVALID_LOGIN_CREDENTIALS:'Email 或密碼不對。',USER_DISABLED:'這個帳號被停用了。',TOO_MANY_ATTEMPTS_TRY_LATER:'嘗試次數太多，請稍後再試。',API_KEY_INVALID:'API 金鑰不對，請重新複製。',OPERATION_NOT_ALLOWED:'Firebase 還沒開啟「電子郵件／密碼」登入方式（Authentication → 登入方式）。'};
 function auMsg(e){const m=String(e&&e.message||'');const k=Object.keys(AU_ERR).find(x=>m.indexOf(x)===0||m.indexOf(x)>=0);return k?AU_ERR[k]:(e&&e.status?'登入失敗（'+m+'）':'連不上網路，登入失敗。');}
 function auLoginModal(after,note){
@@ -1839,7 +1856,8 @@ function auPanelHTML(){
     (a.rt?'<div class="row">已登入：<b>'+esc(a.e||'')+'</b></div><div class="row">老師 UID：<code id="auUid">'+esc(a.uid||'')+'</code><button class="btn sm" data-b="auuid">📋 複製 UID</button></div><div class="small">UID 是寫進 Firebase 規則用的，只需要在第一次設定規則時複製。</div><div class="row"><button class="btn danger" data-b="auout">登出</button></div>'
     :'<div class="row"><button class="btn pri" data-b="auin">🔐 登入老師帳號</button></div>')+'</div>';
 }
-function syBusy(){const a=document.activeElement;return $('#overlay').classList.contains('show')||$('#clean').classList.contains('show')||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));}
+let LASTSEL=0;['focusin','change'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target&&e.target.tagName==='SELECT')LASTSEL=Date.now();}));
+function syBusy(){const a=document.activeElement;return $('#overlay').classList.contains('show')||$('#clean').classList.contains('show')||(a&&(/^(INPUT|TEXTAREA)$/.test(a.tagName)||(a.tagName==='SELECT'&&Date.now()-LASTSEL<15000)));}
 function syBase(){try{const t=localStorage.getItem(SYB);return t?JSON.parse(t):null;}catch(e){return null;}}
 function sySetBase(d){try{localStorage.setItem(SYB,JSON.stringify(d));}catch(e){}}
 function syStatus(st,msg){if(SY){SY.st=st;SY.msg=msg||'';}const el=$('#syncDot');if(el){el.textContent={ok:'☁️',busy:'🔄',err:'⚠️',off:''}[st]||'';el.title=msg||'';}const p=$('#syncMsg');if(p)p.textContent=msg||'';}
@@ -1855,18 +1873,18 @@ async function syPutDoc(cfg,d,etag){
   r=await fetch(syURL(cfg,'/doc'),{method:'PUT',body:body});if(!r.ok){const er=new Error('HTTP '+r.status);er.status=r.status;throw er;}return true;
 }
 function applyDoc(M){
-  const cu=S.cur;S=JSON.parse(JSON.stringify(M));S.cur=cu;fixState();
+  const cu=S.cur;S=sesFix(JSON.parse(JSON.stringify(M)));S.cur=cu;fixState();
   if(!S.classes.find(c=>c.id===S.cur))S.cur=S.classes.length?S.classes[0].id:null;
   try{store&&store.setItem(KEY,JSON.stringify(S));}catch(e){}
   renderAll();
 }
-async function syncNow(){
-  const cfg=syGet();if(!SY||!cfg.on||SY.busy||syBusy())return;SY.busy=true;syStatus('busy','同步中…');
+async function syncNow(force){
+  const cfg=syGet();if(!SY||!cfg.on||SY.busy||(!force&&syBusy()))return;SY.busy=true;syStatus('busy','同步中…');
   try{
     for(let k=0;k<4;k++){
       const L=docOf(),B=syBase(),{doc:R,etag}=await syFetchDoc(cfg);
       if(R&&B&&sameJ(L,B)){if(!sameJ(R,B)){applyDoc(R);sySetBase(R);}break;}
-      const M=R?m3(B,L,R):L;
+      const M=sesFix(R?m3(B,L,R):L);
       if(!R||!sameJ(M,R)){const ok=await syPutDoc(cfg,M,etag);if(!ok)continue;}
       sySetBase(M);if(!sameJ(M,L))applyDoc(M);break;
     }
